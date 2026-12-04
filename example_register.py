@@ -1,4 +1,4 @@
-"""完整注册 + 兑换流程示例。运行前请填写 config.json（见 config.example.json）。"""
+"""Contoh alur pendaftaran lengkap + penukaran kode. Sebelum menjalankan, isi config.json (lihat config.example.json)."""
 
 import json
 import os
@@ -14,7 +14,7 @@ from musepy.client import MuseClient, MuseError, random_dob
 
 def load_config(path="config.json"):
     if not os.path.exists(path):
-        raise SystemExit(f"缺少配置文件 {path}，请从 config.example.json 复制并填写")
+        raise SystemExit(f"File konfigurasi {path} tidak ditemukan, salin dari config.example.json lalu isi")
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
@@ -25,18 +25,18 @@ def main():
     email = cfg["email"]
     proxy = cfg.get("proxy") or None
     invite_code = cfg.get("invite_code") or ""
-    otp_file = cfg.get("otp_file")  # 可选：从文件读取当前验证码
+    otp_file = cfg.get("otp_file")  # Opsional: baca kode verifikasi saat ini dari file
 
     c = MuseClient(proxy=proxy, impersonate=cfg.get("impersonate", "chrome131"),
                    lang=cfg.get("lang", "ja"))
 
-    print(f"[1] 打开首页  {email}")
+    print(f"[1] Membuka beranda  {email}")
     c.open_home()
 
-    print("[2] 重启注册流程")
+    print("[2] Memulai ulang alur pendaftaran")
     c.restart()
 
-    # ---- 可选的漏斗埋点 ----
+    # ---- Pelaporan funnel opsional ----
     funnel = caa.Caa(c.fp, c.lang)
     if cfg.get("send_caa", True):
         funnel.page_shown(c.s)
@@ -46,19 +46,19 @@ def main():
         funnel.continue_clicked(c.s)
         funnel.registration_start(c.s)
 
-    print("[3] 发送验证码")
+    print("[3] Mengirim kode verifikasi")
     c.send_otp(email)
 
-    code = otp_file and open(otp_file).read().strip() or input("输入收到的 6 位验证码: ").strip()
+    code = otp_file and open(otp_file).read().strip() or input("Masukkan kode verifikasi 6 digit yang diterima: ").strip()
 
     if cfg.get("send_caa", True):
         funnel.otp_typed(c.s)
 
-    print("[4] 校验验证码")
+    print("[4] Memverifikasi kode verifikasi")
     c.confirm_otp(code)
 
-    first = cfg.get("first_name") or "三郎"    # 名
-    last = cfg.get("last_name") or "近藤"      # 姓
+    first = cfg.get("first_name") or "Saburo"    # Nama depan
+    last = cfg.get("last_name") or "Kondo"      # Nama belakang
     dob = cfg.get("date_of_birth") or random_dob()
 
     if cfg.get("send_caa", True):
@@ -67,7 +67,7 @@ def main():
         time.sleep(3)
         funnel.birthday_next(c.s)
 
-    print(f"[5] 完成注册  {last} {first}  {dob}")
+    print(f"[5] Menyelesaikan pendaftaran  {last} {first}  {dob}")
     data = c.register_completion(dob, first, last)
     uid = (data.get("auth_meta_session") or {}).get("frl_account_id")
     print(f"    account_id = {uid}")
@@ -76,42 +76,42 @@ def main():
         funnel.create_success(c.s, uid)
         funnel.login_success(c.s, uid)
 
-    # ---- falco 埋点（可选）----
+    # ---- Pelaporan falco (opsional) ----
     if cfg.get("send_falco", True):
         falco.send(c.s, c.fp, c.lang, str(uuid.uuid4()), [
             falco.perf("https://muse.ai/"),
             falco.interaction("https://muse.ai/", "page_load", "main_app", "page_load"),
         ])
 
-    print("[6] 激活会话（accept-tos）")
+    print("[6] Mengaktifkan sesi (accept-tos)")
     for _ in range(2):
         c.accept_tos()
         if c.is_live():
             break
         time.sleep(1.2)
-    print(f"    invite = {'200 活号' if c.is_live() else '401/403 无 hatch 权限'}")
+    print(f"    invite = {'200 Akun aktif' if c.is_live() else '401/403 Tanpa izin hatch'}")
 
-    print("[7] 唤醒 VM")
+    print("[7] Membangunkan VM")
     vm = c.wake_vm()
     print(f"    vm_id = {vm}")
 
     c.stateful_sharing()
 
-    print(f"[8] 兑换邀请码  {invite_code or '(未配置)'}")
+    print(f"[8] Menukarkan kode undangan  {invite_code or '(belum dikonfigurasi)'}")
     if invite_code:
         ok, reason = c.redeem(invite_code)
         print(f"    redeem = {ok} / {reason}")
         if ok:
             own = c.scratch_code()
-            print(f"[9] 自己的邀请码 = {own}")
+            print(f"[9] Kode undangan saya = {own}")
         else:
-            print(f"    失败原因映射: already_redeemed=本账号已用过码  "
-                  f"used_up=该码已达使用上限  invalid=码不存在")
+            print(f"    Pemetaan alasan gagal: already_redeemed=akun ini sudah memakai kode  "
+                  f"used_up=kode sudah mencapai batas penggunaan  invalid=kode tidak ada")
     else:
-        print("    跳过兑换")
+        print("    Lewati penukaran")
 
     sess = c.session_cookie()
-    print(f"\nhatch_sess 长度 = {len(sess or '')}")
+    print(f"\nPanjang hatch_sess = {len(sess or '')}")
     c.close()
 
 
@@ -119,5 +119,5 @@ if __name__ == "__main__":
     try:
         main()
     except MuseError as e:
-        print(f"协议失败: {e}")
+        print(f"Protokol gagal: {e}")
         sys.exit(1)

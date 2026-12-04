@@ -1,114 +1,114 @@
-# muse.ai 注册 / 邀请码兑换 协议分析
+# Analisis Protokol Pendaftaran / Penukaran Kode Undangan muse.ai
 
-AI羊毛工具站：https://fuse.tokenfly.shop
-交流群: https://t.me/muihbb
+Situs alat AI: https://fuse.tokenfly.shop
+Grup diskusi: https://t.me/muihbb
 
 
-纯 HTTP 实现 muse.ai 的注册与邀请码兑换流程，不依赖浏览器。本文记录的是通过抓包逐字段比对得出的协议细节。
+Implementasi HTTP murni untuk alur pendaftaran dan penukaran kode undangan muse.ai, tanpa bergantung pada browser. Dokumen ini mencatat detail protokol yang didapat dengan membandingkan hasil tangkapan paket per kolom.
 
-## 快速开始
+## Memulai Cepat
 
 ```bash
 pip install -r requirements.txt
-cp config.example.json config.json   # 填入邮箱与可选代理
+cp config.example.json config.json   # Isi email dan proxy opsional
 python example_register.py
 ```
 
-## 目录结构
+## Struktur Direktori
 
 ```
 musepy/
-  client.py    注册 + 兑换的完整协议客户端
-  falco.py     行为埋点上报（可选）
-  caa.py       注册漏斗事件上报（可选）
-example_register.py   端到端示例
-config.example.json   配置模板
+  client.py    Klien protokol lengkap untuk pendaftaran + penukaran
+  falco.py     Pelaporan telemetry perilaku (opsional)
+  caa.py       Pelaporan event funnel pendaftaran (opsional)
+example_register.py   Contoh ujung ke ujung
+config.example.json   Template konfigurasi
 ```
 
-## 协议流程
+## Alur Protokol
 
 ```
-GET  /                                   拿初始 cookie
+GET  /                                   Ambil cookie awal
 POST /api/auth/native/restart            → 201 {csrf_token}
 POST /api/auth/native/send-otp           → 201
 POST /api/auth/native/confirm-otp        → 200 {registration_state:"completion_required"}
 POST /api/auth/native/register-completion→ 200 {auth_meta_session:{frl_access_token, frl_account_id}}
-POST /api/hatch/accept-tos               → 200（激活会话，必须）
-GET  /api/hatch/invite                   → 200 表示账号有效
-POST /api/hatch/vm/wake                  → 200（必须，否则兑换误报 invalid）
+POST /api/hatch/accept-tos               → 200 (aktivasi sesi, wajib)
+GET  /api/hatch/invite                   → 200 berarti akun valid
+POST /api/hatch/vm/wake                  → 200 (wajib, jika tidak penukaran salah dilaporkan invalid)
 POST /api/hatch/stateful-sharing         → 200
 POST /api/hatch/invite-code/redeem       → 200 {redemptionStatus:"redeemed"}
-POST /api/hatch/invite                   → 200 {code}（刮出自己的码）
+POST /api/hatch/invite                   → 200 {code} (ambil kode milik sendiri)
 ```
 
-## 几个容易踩的坑
+## Beberapa jebakan yang mudah terjadi
 
-### 1. `confirm-otp` 必须带 `supports_muse_link_transparency: true`
+### 1. `confirm-otp` wajib membawa `supports_muse_link_transparency: true`
 
 ```json
 {"otp_code":"123456","remember_device":true,"supports_muse_link_transparency":true}
 ```
 
-### 2. `register-completion` 的姓名字段语义
+### 2. Semantik kolom nama di `register-completion`
 
 ```json
 {
   "date_of_birth": "1993-11-14",
-  "first_name": "三郎",     // 名（given name）
-  "last_name": "近藤",      // 姓（family name）
+  "first_name": "Saburo",     // Nama depan (given name)
+  "last_name": "Kondo",      // Nama belakang (family name)
   "tos_content_version": "ntm_create_account:default_v1_meta_account_v3+docs_v2",
   "remember_device": true
 }
 ```
 
-`first_name` 是名、`last_name` 是姓，与直觉相反。生日早于约 18 年前会返回 403——同一会话同一份姓名，只把生日从 2013 改成 1993 就能从 403 变 200。
+`first_name` adalah nama depan, `last_name` adalah nama belakang, kebalikan dari intuisi. Tanggal lahir lebih dari sekitar 18 tahun yang lalu akan mengembalikan 403 — dengan sesi dan nama yang sama, hanya mengubah tanggal lahir dari 2013 menjadi 1993 sudah bisa mengubah 403 menjadi 200.
 
-### 3. `restart` 的 body 不是空对象
+### 3. Body `restart` bukan objek kosong
 
 ```json
 {"resume": false}
 ```
 
-### 4. `accept-tos` 是会话激活开关
+### 4. `accept-tos` adalah saklar aktivasi sesi
 
-注册完成后 `GET /api/hatch/invite` 会是 403。必须先调 `accept-tos`，且 `disclosure_text` 要填完整日文文案（不是随便一个字符串），之后 invite 才返回 200。
+Setelah pendaftaran selesai, `GET /api/hatch/invite` akan mengembalikan 403. Harus memanggil `accept-tos` terlebih dahulu, dan `disclosure_text` harus diisi dengan teks pengungkapan lengkap dalam bahasa Jepang (bukan sembarang string), setelah itu invite baru mengembalikan 200.
 
-### 5. `vm/wake` 缺失会让兑换误报
+### 5. Tidak memanggil `vm/wake` akan membuat penukaran salah dilaporkan
 
-不调 `vm/wake` 直接兑换，即使是有效码也会返回：
+Jika langsung menukar tanpa memanggil `vm/wake`, kode yang valid sekalipun akan mengembalikan:
 
 ```json
 {"success":false,"reason":"invalid","detail":"この招待コードは存在しません"}
 ```
 
-需要先从已登录页面提取 `vmId`：
+Perlu mengambil `vmId` terlebih dahulu dari halaman yang sudah login:
 
 ```python
 re.search(r'vmId[\\"]*:[\\"]*([0-9a-fA-F-]{36})', html)
 ```
 
-### 6. 兑换失败原因的含义
+### 6. Arti alasan gagal penukaran
 
-| reason | 含义 |
+| reason | Arti |
 |---|---|
-| `redeemed` | 成功 |
-| `already_redeemed` | 本账号已经兑换过一个码 |
-| `used_up` | 该码达到 30 次使用上限 |
-| `invalid` | 码不存在，或没调 `vm/wake` |
+| `redeemed` | Berhasil |
+| `already_redeemed` | Akun ini sudah pernah menukarkan satu kode |
+| `used_up` | Kode tersebut sudah mencapai batas 30 kali penggunaan |
+| `invalid` | Kode tidak ada, atau belum memanggil `vm/wake` |
 
 ## Cookie
 
-注册成功后 `hatch_sess` 由 `register-completion` 的响应头下发（约 886 字符），这是后续所有 hatch 接口的凭证。`hatch_vml` 在注册阶段一直是被清空状态（`Max-Age=0`），不属于必需项。
+Setelah pendaftaran berhasil, `hatch_sess` dikirim lewat header respons `register-completion` (sekitar 886 karakter), ini adalah kredensial untuk semua antarmuka hatch berikutnya. `hatch_vml` selama tahap pendaftaran selalu dalam keadaan dikosongkan (`Max-Age=0`), bukan item yang wajib.
 
-## 埋点说明
+## Penjelasan Telemetry
 
-站点前端会上报两类遥测：
+Frontend situs akan melaporkan dua jenis telemetry:
 
-- **falco**（`POST /api/falco`）—— 性能指标与业务交互事件，`machineId` 固定为 `not_set`
-- **caa-events**（`POST /api/auth/caa-events`）—— 注册漏斗，通过 `navigator.sendBeacon` 逐步骤上报，同一 `waterfall_id` 贯穿全程
+- **falco** (`POST /api/falco`) — metrik kinerja dan event interaksi bisnis, `machineId` tetap `not_set`
+- **caa-events** (`POST /api/auth/caa-events`) — funnel pendaftaran, dilaporkan langkah demi langkah lewat `navigator.sendBeacon`, `waterfall_id` yang sama dipakai sepanjang alur
 
-两者都不参与注册判定，缺省不影响流程能跑通。`musepy/falco.py` 与 `musepy/caa.py` 保留了完整实现，可通过配置关闭。
+Keduanya tidak ikut menentukan pendaftaran, jika tidak ada pun alur tetap bisa berjalan. `musepy/falco.py` dan `musepy/caa.py` menyimpan implementasi lengkapnya, bisa dimatikan lewat konfigurasi.
 
-## 说明
+## Keterangan
 
-本项目用于协议研究与学习。实际使用时请遵守目标站点的服务条款与当地法律法规。
+Proyek ini untuk penelitian dan pembelajaran protokol. Saat penggunaan nyata, patuhi ketentuan layanan situs target dan peraturan perundang-undangan setempat.
