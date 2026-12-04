@@ -1,8 +1,8 @@
 """
-caa-events 上报（Create Account Analytics）
+Pelaporan caa-events (Create Account Analytics)
 
-前端通过 navigator.sendBeacon 逐步骤上报注册漏斗事件，同一 waterfall_id
-贯穿整个流程。这些事件不参与注册判定，但构成完整的漏斗数据。
+Frontend melaporkan event funnel pendaftaran langkah demi langkah lewat navigator.sendBeacon, dengan waterfall_id yang sama
+dipakai sepanjang alur. Event-event ini tidak ikut menentukan pendaftaran, tetapi membentuk data funnel yang lengkap.
 """
 
 import json
@@ -43,7 +43,7 @@ class Caa:
         except Exception:
             return None
 
-    # ---- 联系点页 ----
+    # ---- Halaman titik kontak ----
 
     def page_shown(self, s):
         return self._send(s, [{
@@ -67,7 +67,7 @@ class Caa:
             "extra_client_data": {"is_native": "1"},
             "waterfall_id": self.wid, "client_time_ms": _ms()}])
 
-    # ---- 注册漏斗 ----
+    # ---- Funnel pendaftaran ----
 
     def registration_start(self, s):
         return self._send(s, [
